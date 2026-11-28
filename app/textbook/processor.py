@@ -328,6 +328,15 @@ RETURNING id
         if rows:
             connection.execute(insert_sql, rows)
 
+        connection.execute(
+            text("""
+                UPDATE textbooks
+                SET status = 'processed'
+                WHERE id = :textbook_id
+            """),
+            {"textbook_id": textbook_id}
+        )
+
     print(
         f"Textbook saved successfully: "
         f"id={textbook_id}, chunks={len(chunks)}"

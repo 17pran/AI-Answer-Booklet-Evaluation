@@ -6,7 +6,53 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>AI Answer Evaluator</title>
     <link rel="stylesheet" href="style.css">
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Chart.js: Local copy with CDN fallback -->
+    <script src="chart.min.js"></script>
+    <script>
+        if (typeof Chart === 'undefined') {
+            document.write('<script src="https://cdn.jsdelivr.net/npm/chart.js"><\/script>');
+        }
+    </script>
+    <script>
+        // Guard against Live Server or dev-server auto-reloading during OCR/evaluation
+        (function() {
+            if (typeof window !== 'undefined' && 'WebSocket' in window) {
+                var NativeWS = window.WebSocket;
+                window.WebSocket = function(url, protocols) {
+                    var ws = new NativeWS(url, protocols);
+                    var isDevServer = typeof url === 'string' && (url.indexOf(':5500') !== -1 || url.indexOf('/ws') !== -1);
+                    if (isDevServer) {
+                        var origAdd = ws.addEventListener.bind(ws);
+                        ws.addEventListener = function(type, listener, options) {
+                            if (type === 'message') {
+                                var wrapped = function(event) {
+                                    if (event && event.data === 'reload') {
+                                        console.warn('[LiveServer Guard] Blocked automatic page reload to preserve evaluation state.');
+                                        return;
+                                    }
+                                    return listener.apply(this, arguments);
+                                };
+                                return origAdd(type, wrapped, options);
+                            }
+                            return origAdd(type, listener, options);
+                        };
+                        var customHandler = null;
+                        Object.defineProperty(ws, 'onmessage', {
+                            set: function(fn) {
+                                customHandler = fn;
+                                ws.addEventListener('message', function(e) {
+                                    if (customHandler) customHandler(e);
+                                });
+                            },
+                            get: function() { return customHandler; }
+                        });
+                    }
+                    return ws;
+                };
+                window.WebSocket.prototype = NativeWS.prototype;
+            }
+        })();
+    </script>
 </head>
 
 <body>

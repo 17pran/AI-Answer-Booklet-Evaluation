@@ -127,7 +127,7 @@ input:focus, select:focus { border-color: #909af4; box-shadow: 0 0 0 4px rgba(89
 .upload-new-heading p { font-size: 10px; color: var(--muted); line-height: 1.5; }
 .drop-zone, .script-drop-zone { border: 1px dashed #cfd4e6; background: #fafbff; border-radius: 13px; padding: 20px 12px; text-align: center; cursor: pointer; transition: .2s; }
 .drop-zone { display: flex; flex-direction: column; align-items: center; }
-.drop-zone:hover, .drop-zone.has-file, .script-drop-zone:hover { background: #f5f6ff; border-color: #9da7ff; }
+.drop-zone:hover, .drop-zone.has-file, .drop-zone.dragover, .script-drop-zone:hover, .script-drop-zone.dragover { background: #f5f6ff; border-color: #9da7ff; }
 .drop-icon, .script-upload-symbol { display: flex; align-items: center; justify-content: center; width: 33px; height: 33px; border-radius: 10px; background: #eceeff; color: #5866dc; font-size: 20px; margin-bottom: 9px; }
 .drop-zone strong, .script-drop-zone strong { font-size: 11px; }
 .drop-zone small, .script-drop-zone small { display: block; margin-top: 6px; color: #9298aa; font-size: 10px; line-height: 1.5; }

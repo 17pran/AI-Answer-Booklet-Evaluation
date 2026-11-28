@@ -15,11 +15,17 @@ let marksChart = null;
 let progressInterval = null;
 let extractedOcrData = null;
 
+const AUTH_KEY = "answer_evaluator_auth";
+const PAGE_KEY = "answer_evaluator_page";
+const TEXTBOOK_KEY = "answer_evaluator_textbook_id";
+
 document.addEventListener("DOMContentLoaded", () => {
     document.getElementById("answerKey").addEventListener("change", handleAnswerKeyChange);
     document.getElementById("newTextbookFile").addEventListener("change", handleNewTextbookChange);
     document.getElementById("answerScript").addEventListener("change", handleStudentFile);
     document.getElementById("textbookSelect").addEventListener("change", handleTextbookSelection);
+
+    setupDropZones();
 
     document.getElementById("loginForm").addEventListener("submit", event => {
         event.preventDefault();
@@ -28,19 +34,96 @@ document.addEventListener("DOMContentLoaded", () => {
 
         // Demo-only frontend login, matching the original project behavior.
         if (username === "teacher" && password === "teacher123") {
+            const authData = JSON.stringify({ username, loggedIn: true });
+            sessionStorage.setItem(AUTH_KEY, authData);
+            localStorage.setItem(AUTH_KEY, authData);
             showPage("referencePage");
             loadSavedTextbooks();
         } else {
             alert("Invalid username or password.\n\nDemo login:\nUsername: teacher\nPassword: teacher123");
         }
     });
+
+    // Check if user is already authenticated to prevent unwanted logout on page reload
+    const auth = sessionStorage.getItem(AUTH_KEY) || localStorage.getItem(AUTH_KEY);
+    if (auth) {
+        const savedPage = sessionStorage.getItem(PAGE_KEY) || "referencePage";
+        const pageToLoad = (savedPage === "loginPage" || savedPage === "studentPage" || savedPage === "resultPage")
+            ? "referencePage"
+            : savedPage;
+        showPage(pageToLoad);
+        loadSavedTextbooks();
+    } else {
+        showPage("loginPage");
+    }
 });
+
+function setupDropZones() {
+    // Prevent default browser dragover/drop navigation so dropping files never reloads/navigates the page
+    window.addEventListener("dragover", event => event.preventDefault(), false);
+    window.addEventListener("drop", event => event.preventDefault(), false);
+
+    const textbookZone = document.getElementById("textbookDropZone");
+    const textbookInput = document.getElementById("newTextbookFile");
+    if (textbookZone && textbookInput) {
+        ["dragenter", "dragover"].forEach(evtName => {
+            textbookZone.addEventListener(evtName, event => {
+                event.preventDefault();
+                event.stopPropagation();
+                textbookZone.classList.add("dragover");
+            }, false);
+        });
+        ["dragleave", "drop"].forEach(evtName => {
+            textbookZone.addEventListener(evtName, event => {
+                event.preventDefault();
+                event.stopPropagation();
+                textbookZone.classList.remove("dragover");
+            }, false);
+        });
+        textbookZone.addEventListener("drop", event => {
+            const dt = event.dataTransfer;
+            if (dt && dt.files && dt.files.length) {
+                textbookInput.files = dt.files;
+                handleNewTextbookChange();
+            }
+        }, false);
+    }
+
+    const scriptZone = document.querySelector(".script-drop-zone");
+    const scriptInput = document.getElementById("answerScript");
+    if (scriptZone && scriptInput) {
+        ["dragenter", "dragover"].forEach(evtName => {
+            scriptZone.addEventListener(evtName, event => {
+                event.preventDefault();
+                event.stopPropagation();
+                scriptZone.classList.add("dragover");
+            }, false);
+        });
+        ["dragleave", "drop"].forEach(evtName => {
+            scriptZone.addEventListener(evtName, event => {
+                event.preventDefault();
+                event.stopPropagation();
+                scriptZone.classList.remove("dragover");
+            }, false);
+        });
+        scriptZone.addEventListener("drop", event => {
+            const dt = event.dataTransfer;
+            if (dt && dt.files && dt.files.length) {
+                scriptInput.files = dt.files;
+                handleStudentFile();
+            }
+        }, false);
+    }
+}
 
 function showPage(pageId) {
     document.querySelectorAll(".page").forEach(page => page.classList.remove("active"));
     const page = document.getElementById(pageId);
     if (page) page.classList.add("active");
     window.scrollTo({ top: 0, behavior: "smooth" });
+    if (pageId !== "loginPage") {
+        sessionStorage.setItem(PAGE_KEY, pageId);
+    }
 }
 
 function handleAnswerKeyChange() {
@@ -66,6 +149,12 @@ function handleTextbookSelection() {
     textbookId = select.value ? Number(select.value) : null;
     const textbook = savedTextbooks.find(item => Number(item.id) === textbookId);
     textbookFilename = textbook ? textbook.filename : "";
+
+    if (textbookId) {
+        sessionStorage.setItem(TEXTBOOK_KEY, String(textbookId));
+    } else {
+        sessionStorage.removeItem(TEXTBOOK_KEY);
+    }
 
     document.getElementById("selectedTextbookSummary").textContent =
         textbook ? `${textbook.filename} · ${textbook.chunk_count} chunks` : "Select a textbook from your library";
@@ -104,8 +193,10 @@ async function loadSavedTextbooks(showMessage = false) {
             select.appendChild(option);
         });
 
-        // Keep current selection after refreshing, if it still exists.
-        if (textbookId && savedTextbooks.some(item => item.id === textbookId)) {
+        // Keep current selection after refreshing, or restore from sessionStorage if available.
+        const targetId = textbookId || Number(sessionStorage.getItem(TEXTBOOK_KEY));
+        if (targetId && savedTextbooks.some(item => item.id === targetId)) {
+            textbookId = targetId;
             select.value = String(textbookId);
         } else {
             textbookId = null;
@@ -201,8 +292,11 @@ async function processNewTextbook() {
 
         await loadSavedTextbooks();
 
-        // Auto-select the newly processed textbook by filename when possible.
-        const newTextbook = savedTextbooks.find(item => item.filename === file.name);
+        // Auto-select the newly processed textbook by id (from API response) or filename
+        const targetId = Number(data.textbook_id);
+        const newTextbook = targetId
+            ? savedTextbooks.find(item => item.id === targetId)
+            : savedTextbooks.find(item => item.filename === file.name);
         if (newTextbook) {
             document.getElementById("textbookSelect").value = String(newTextbook.id);
             handleTextbookSelection();
@@ -531,8 +625,8 @@ function displayResult() {
     document.getElementById("rating").textContent = getRating(result.percentage);
     document.getElementById("resultTextbook").textContent =
         result.textbookFilename ? `Reference: ${result.textbookFilename}` : "";
-    createChart(result.obtained, result.total);
     showPage("resultPage");
+    createChart(result.obtained, result.total);
 }
 
 function formatMarks(value) {
@@ -548,22 +642,34 @@ function getRating(percentage) {
 }
 
 function createChart(obtained, total) {
-    const remaining = Math.max(0, total - obtained);
-    const context = document.getElementById("marksChart").getContext("2d");
-    if (marksChart) marksChart.destroy();
-    marksChart = new Chart(context, {
-        type: "doughnut",
-        data: {
-            labels: ["Marks obtained", "Marks remaining"],
-            datasets: [{ data: [Math.max(0, obtained), remaining], backgroundColor: ["#5969e8", "#e8ebf4"], borderWidth: 0, hoverOffset: 5 }]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            cutout: "72%",
-            plugins: { legend: { position: "bottom", labels: { usePointStyle: true, padding: 22 } } }
+    try {
+        const remaining = Math.max(0, total - obtained);
+        const canvas = document.getElementById("marksChart");
+        if (!canvas) return;
+
+        if (typeof Chart === "undefined") {
+            console.warn("Chart.js is not loaded. Cannot display performance overview chart.");
+            return;
         }
-    });
+
+        const context = canvas.getContext("2d");
+        if (marksChart) marksChart.destroy();
+        marksChart = new Chart(context, {
+            type: "doughnut",
+            data: {
+                labels: ["Marks obtained", "Marks remaining"],
+                datasets: [{ data: [Math.max(0, obtained), remaining], backgroundColor: ["#5969e8", "#e8ebf4"], borderWidth: 0, hoverOffset: 5 }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                cutout: "72%",
+                plugins: { legend: { position: "bottom", labels: { usePointStyle: true, padding: 22 } } }
+            }
+        });
+    } catch (chartError) {
+        console.error("Failed to render performance chart:", chartError);
+    }
 }
 
 function downloadDetails() {
@@ -634,6 +740,11 @@ function backToReference() {
 }
 
 function logout() {
+    sessionStorage.removeItem(AUTH_KEY);
+    localStorage.removeItem(AUTH_KEY);
+    sessionStorage.removeItem(PAGE_KEY);
+    sessionStorage.removeItem(TEXTBOOK_KEY);
+
     answerKeyFile = null;
     textbookId = null;
     textbookFilename = "";
